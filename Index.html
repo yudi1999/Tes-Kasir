@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tes Seleksi Kasir Lengkap</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .view { display: none; }
+        .view.active { display: block; }
+        .disc-option:has(input:checked) { background-color: #e0e7ff; border-color: #6366f1; }
+        .disc-option:has(input:disabled:not(:checked)) { background-color: #f3f4f6; color: #9ca3af; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="container mx-auto p-4 sm:p-6 md:p-8 max-w-3xl">
+        <header class="text-center mb-6">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-900">Tes Seleksi Kasir</h1>
+        </header>
+
+        <div class="bg-white rounded-2xl shadow-xl p-6 sm:p-8">
+            <!-- Biodata View -->
+            <div id="biodata-view" class="view active">
+                <h2 class="text-2xl font-bold text-gray-800 mb-2">Formulir Peserta</h2>
+                <p class="text-gray-600 mb-6">Harap isi data diri Anda dengan lengkap sebelum memulai tes.</p>
+                <form id="biodata-form" class="space-y-4">
+                    <input type="text" id="nama" placeholder="Nama Lengkap" class="w-full p-3 border rounded-lg" required>
+                    <input type="number" id="umur" placeholder="Umur" class="w-full p-3 border rounded-lg" required>
+                    <input type="tel" id="nomorHp" placeholder="Nomor HP" class="w-full p-3 border rounded-lg" required>
+                    <input type="email" id="email" placeholder="Email" class="w-full p-3 border rounded-lg" required>
+                    <input type="text" id="mediaSosial" placeholder="Media Sosial (contoh: Instagram @namaanda)" class="w-full p-3 border rounded-lg" required>
+                    
+                    <button type="submit" id="start-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition duration-300 shadow-md !mt-6">
+                        Mulai Tes
+                    </button>
+                </form>
+            </div>
+
+            <!-- Test View -->
+            <div id="test-view" class="view">
+                <div class="flex justify-between items-center mb-4 border-b pb-4">
+                    <div><h2 id="section-title" class="text-xl font-bold text-blue-700"></h2><p id="question-counter" class="text-sm text-gray-500"></p></div>
+                    <div class="text-right"><p class="text-lg font-semibold text-red-600">Sisa Waktu</p><p id="timer" class="text-2xl font-bold text-red-600">05:00</p></div>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2.5 mb-6"><div id="progress-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div></div>
+                <div id="question-area" class="min-h-[250px]"></div>
+                <div id="answer-area" class="mt-4 flex flex-col sm:flex-row gap-3">
+                    <input type="text" id="answer-input" placeholder="Ketik jawaban Anda" class="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button id="submit-answer-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg">Lanjut</button>
+                </div>
+            </div>
+
+            <!-- Thank You View -->
+            <div id="thankyou-view" class="view text-center py-12">
+                <h2 class="text-2xl font-bold text-gray-800 mb-2">Terima Kasih</h2>
+                <p class="text-gray-600 mb-6">Anda telah menyelesaikan tes. Tim HR akan meninjau hasil Anda dan akan segera menghubungi Anda jika lolos ke tahap selanjutnya.</p>
+                <div id="sending-status" class="text-sm text-gray-500 mb-8"></div>
+                <button id="restart-btn" class="w-full max-w-xs mx-auto bg-gray-700 hover:bg-gray-800 text-white font-bold py-3 px-6 rounded-lg">
+                    Kembali ke Halaman Awal
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- KONFIGURASI (UNTUK ADMIN) ---
+        // URL Web App dari Google Apps Script Anda sudah ditempel di sini.
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxrsAxmBKhNsYhiwcc_vY90L_m9YdbhJ_DK7THlOLyMkRfUMvBpokcv0rYQiNoTtr1a/exec";
+
+        // --- KONFIGURASI TES ---
+        const TEST_DURATION_SECONDS = 300; // 5 menit
+        const QUESTIONS_PER_SECTION = { arithmetic: 15, clerical: 8, disc: 10 }; // Aritmatika ditingkatkan
+        const TOTAL_QUESTIONS = Object.values(QUESTIONS_PER_SECTION).reduce((a, b) => a + b, 0);
+
+        // --- DOM ELEMENTS ---
+        const allViews = document.querySelectorAll('.view');
+        const biodataForm = document.getElementById('biodata-form');
+        const restartBtn = document.getElementById('restart-btn');
+        const sectionTitleEl = document.getElementById('section-title');
+        const questionCounterEl = document.getElementById('question-counter');
+        const timerEl = document.getElementById('timer');
+        const progressBar = document.getElementById('progress-bar');
+        const questionArea = document.getElementById('question-area');
+        const answerArea = document.getElementById('answer-area');
+        const answerInput = document.getElementById('answer-input');
+        const submitAnswerBtn = document.getElementById('submit-answer-btn');
+        const sendingStatus = document.getElementById('sending-status');
+
+        // --- STATE ---
+        let state = {};
+
+        function resetState() {
+            state = {
+                biodata: {},
+                currentSection: 'arithmetic',
+                questionIndex: 0,
+                scores: { arithmetic: 0, clerical: 0, disc: { D: 0, I: 0, S: 0, C: 0 } },
+                questions: [],
+                timerInterval: null,
+                timeLeft: TEST_DURATION_SECONDS,
+            };
+        }
+
+        // --- QUESTION GENERATION ---
+        function getRandomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+        function generateQuestions() {
+            const generated = { arithmetic: [], clerical: [], disc: [] };
+            for (let i = 0; i < QUESTIONS_PER_SECTION.arithmetic; i++) {
+                const num1 = getRandomInt(100, 9999); const num2 = getRandomInt(100, 9999);
+                generated.arithmetic.push({ type: 'arithmetic', problem: `${num1} + ${num2}`, answer: (num1 + num2).toString() });
+            }
+            for (let i = 0; i < QUESTIONS_PER_SECTION.clerical; i++) {
+                let base = `K${getRandomInt(100, 999)}R${getRandomInt(10, 99)}`; let answer = base;
+                let variations = [ base.replace('K', 'H'), base.replace('R', 'P'), base.replace(base[2], base[3]), `K${getRandomInt(100, 999)}R${getRandomInt(10, 99)}`];
+                let options = [answer, ...variations].slice(0, 4).sort(() => Math.random() - 0.5);
+                generated.clerical.push({ type: 'clerical', problem: base, options, answer: (options.indexOf(answer) + 1).toString() });
+            }
+            const discBank = [
+                [ {text: 'Tegas, menuntut', dim: 'D'}, {text: 'Mudah bergaul, ramah', dim: 'I'}, {text: 'Tenang, sabar', dim: 'S'}, {text: 'Teliti, akurat', dim: 'C'} ],
+                [ {text: 'Berani mengambil risiko', dim: 'D'}, {text: 'Optimis, antusias', dim: 'I'}, {text: 'Pendengar yang baik', dim: 'S'}, {text: 'Sistematis, taat aturan', dim: 'C'} ],
+                [ {text: 'Fokus pada hasil', dim: 'D'}, {text: 'Suka meyakinkan orang', dim: 'I'}, {text: 'Stabil, dapat diandalkan', dim: 'S'}, {text: 'Perfeksionis, standar tinggi', dim: 'C'} ],
+                [ {text: 'Langsung ke intinya', dim: 'D'}, {text: 'Ekspresif, emosional', dim: 'I'}, {text: 'Menghindari konflik', dim: 'S'}, {text: 'Logis, analitis', dim: 'C'} ],
+                [ {text: 'Kompetitif', dim: 'D'}, {text: 'Percaya pada orang lain', dim: 'I'}, {text: 'Metodis', dim: 'S'}, {text: 'Standar tinggi', dim: 'C'} ],
+                [ {text: 'Memimpin', dim: 'D'}, {text: 'Menghibur', dim: 'I'}, {text: 'Mendukung', dim: 'S'}, {text: 'Menganalisa', dim: 'C'} ],
+                [ {text: 'Cepat mengambil keputusan', dim: 'D'}, {text: 'Spontan', dim: 'I'}, {text: 'Konsisten', dim: 'S'}, {text: 'Faktual', dim: 'C'} ],
+                [ {text: 'Berorientasi pada tujuan', dim: 'D'}, {text: 'Inspiratif', dim: 'I'}, {text: 'Loyal', dim: 'S'}, {text: 'Hati-hati', dim: 'C'} ],
+                [ {text: 'Keras kepala', dim: 'D'}, {text: 'Ceria', dim: 'I'}, {text: 'Dapat diprediksi', dim: 'S'}, {text: 'Teratur', dim: 'C'} ],
+                [ {text: 'Mandiri', dim: 'D'}, {text: 'Sosial', dim: 'I'}, {text: 'Pendamai', dim: 'S'}, {text: 'Menjaga kualitas', dim: 'C'} ]
+            ];
+            generated.disc = discBank.map(q => ({ type: 'disc', statements: q.sort(() => Math.random() - 0.5) }));
+            state.questions = [ ...generated.arithmetic, ...generated.clerical, ...generated.disc ];
+        }
+
+        // --- UI & RENDERING ---
+        function switchView(viewId) {
+            allViews.forEach(v => v.classList.remove('active'));
+            document.getElementById(viewId).classList.add('active');
+        }
+
+        function renderQuestion() {
+            const q = state.questions[state.questionIndex];
+            answerInput.value = '';
+            answerInput.focus();
+            let html = '';
+            questionCounterEl.textContent = `Soal ${state.questionIndex + 1} dari ${TOTAL_QUESTIONS}`;
+            
+            if (q.type === 'arithmetic') {
+                state.currentSection = 'arithmetic'; sectionTitleEl.textContent = '1. Tes Aritmatika'; answerArea.style.display = 'flex';
+                html = `<div class="bg-blue-50 p-6 rounded-lg text-center"><p class="text-3xl sm:text-4xl font-mono">${q.problem}</p></div>`;
+            } else if (q.type === 'clerical') {
+                state.currentSection = 'clerical'; sectionTitleEl.textContent = '2. Tes Ketelitian'; answerArea.style.display = 'flex';
+                html = `<div class="bg-purple-50 p-6 rounded-lg text-center"><p class="text-lg">Manakah kode yang SAMA PERSIS dengan kode target?</p><p class="text-2xl sm:text-3xl font-mono my-4 bg-yellow-200 py-2 rounded">${q.problem}</p><div class="grid grid-cols-2 gap-3 text-left max-w-md mx-auto">${q.options.map((opt, i) => `<div class="p-3 border rounded-md font-mono">${i+1}. ${opt}</div>`).join('')}</div><p class="text-sm text-purple-600 mt-4">Ketik nomor jawabannya (1-4).</p></div>`;
+            } else if (q.type === 'disc') {
+                state.currentSection = 'disc'; sectionTitleEl.textContent = '3. Tes Kepribadian DISC'; answerArea.style.display = 'none';
+                html = `<div class="bg-indigo-50 p-6 rounded-lg"><p class="text-center text-lg mb-4">Pilih satu yang <strong>Paling Sesuai</strong> dan satu yang <strong>Paling Tidak Sesuai</strong>.</p><div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-x-4 gap-y-2 items-center"><div class="hidden sm:block font-bold text-center">Pernyataan</div><div class="font-bold text-center text-green-600">Paling Sesuai</div><div class="font-bold text-center text-red-600">Paling Tdk Sesuai</div>${q.statements.map((s, i) => `<div class="disc-option border p-3 rounded-lg text-center sm:text-left">${s.text}</div><div class="disc-option border p-3 rounded-lg flex justify-center"><input type="radio" name="most" value="${s.dim}" data-index="${i}"></div><div class="disc-option border p-3 rounded-lg flex justify-center"><input type="radio" name="least" value="${s.dim}" data-index="${i}"></div>`).join('')}</div><button id="submit-disc-btn" class="mt-6 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg">Lanjut</button></div>`;
+            }
+            questionArea.innerHTML = html;
+            if (q.type === 'disc') attachDiscListeners();
+        }
+        
+        function attachDiscListeners() {
+            const mostRadios = document.querySelectorAll('input[name="most"]');
+            const leastRadios = document.querySelectorAll('input[name="least"]');
+            function handleRadioChange() {
+                const selectedMost = document.querySelector('input[name="most"]:checked');
+                const selectedLeast = document.querySelector('input[name="least"]:checked');
+                mostRadios.forEach(r => r.disabled = false); leastRadios.forEach(r => r.disabled = false);
+                if (selectedMost) document.querySelector(`input[name="least"][data-index="${selectedMost.dataset.index}"]`).disabled = true;
+                if (selectedLeast) document.querySelector(`input[name="most"][data-index="${selectedLeast.dataset.index}"]`).disabled = true;
+            }
+            mostRadios.forEach(r => r.addEventListener('change', handleRadioChange));
+            leastRadios.forEach(r => r.addEventListener('change', handleRadioChange));
+            document.getElementById('submit-disc-btn').addEventListener('click', submitAnswer);
+        }
+
+        function updateProgressBar() { progressBar.style.width = `${(state.questionIndex / TOTAL_QUESTIONS) * 100}%`; }
+
+        // --- TIMER ---
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const secs = (seconds % 60).toString().padStart(2, '0');
+            return `${mins}:${secs}`;
+        }
+        function startTimer() {
+            timerEl.textContent = formatTime(state.timeLeft);
+            state.timerInterval = setInterval(() => {
+                state.timeLeft--;
+                timerEl.textContent = formatTime(state.timeLeft);
+                if (state.timeLeft <= 0) endTest('timeup');
+            }, 1000);
+        }
+
+        // --- DATA HANDLING & TEST LOGIC ---
+        function handleBiodataSubmit(e) {
+            e.preventDefault();
+            const biodata = {
+                nama: document.getElementById('nama').value,
+                umur: document.getElementById('umur').value,
+                nomorHp: document.getElementById('nomorHp').value,
+                email: document.getElementById('email').value,
+                mediaSosial: document.getElementById('mediaSosial').value,
+            };
+            startTest(biodata);
+        }
+
+        function startTest(biodata) {
+            resetState();
+            state.biodata = biodata;
+            generateQuestions();
+            switchView('test-view');
+            renderQuestion();
+            updateProgressBar();
+            startTimer();
+        }
+
+        function submitAnswer() {
+            if (state.currentSection === 'disc') {
+                const most = document.querySelector('input[name="most"]:checked');
+                if (!most || !document.querySelector('input[name="least"]:checked')) { alert('Harap pilih jawaban "Paling Sesuai" dan "Paling Tidak Sesuai".'); return; }
+                state.scores.disc[most.value]++;
+            } else {
+                if (answerInput.value.trim() === state.questions[state.questionIndex].answer) {
+                    state.scores[state.currentSection]++;
+                }
+            }
+            state.questionIndex++;
+            updateProgressBar();
+            if (state.questionIndex >= TOTAL_QUESTIONS) endTest('completed');
+            else renderQuestion();
+        }
+
+        async function endTest(reason) {
+            clearInterval(state.timerInterval);
+            
+            const kriteria = { lulus: true, catatan: [] };
+            const aritmatikaBenar = state.scores.arithmetic;
+            const aritmatikaTotal = QUESTIONS_PER_SECTION.arithmetic;
+            if ((aritmatikaBenar / aritmatikaTotal) < 0.6) {
+                kriteria.lulus = false;
+                kriteria.catatan.push('Aritmatika di bawah standar.');
+            } else {
+                kriteria.catatan.push('Aritmatika baik.');
+            }
+
+            const klerikalBenar = state.scores.clerical;
+            const klerikalTotal = QUESTIONS_PER_SECTION.clerical;
+            const klerikalAkurasiNumerik = klerikalTotal > 0 ? (klerikalBenar / klerikalTotal) : 0;
+            if (klerikalAkurasiNumerik < 0.75) {
+                kriteria.lulus = false;
+                kriteria.catatan.push('Ketelitian di bawah standar.');
+            } else {
+                kriteria.catatan.push('Ketelitian baik.');
+            }
+            const klerikalAkurasi = `${Math.round(klerikalAkurasiNumerik * 100)}%`;
+
+            const discScores = state.scores.disc;
+            const maxScore = Math.max(...Object.values(discScores));
+            const primaryProfiles = Object.keys(discScores).filter(k => discScores[k] === maxScore && maxScore > 0);
+            const profilDiscUtama = primaryProfiles.length > 0 ? primaryProfiles.join('/') : 'Tidak Dominan';
+            
+            if (!primaryProfiles.includes('S') && !primaryProfiles.includes('C')) {
+                kriteria.lulus = false;
+                kriteria.catatan.push(`Profil DISC (${profilDiscUtama}) kurang ideal untuk peran layanan & ketelitian.`);
+            } else {
+                 kriteria.catatan.push(`Profil DISC (${profilDiscUtama}) sesuai.`);
+            }
+
+            const interpretations = {
+                D: 'Cenderung tegas, fokus pada hasil, dan suka tantangan.',
+                I: 'Cenderung persuasif, optimis, dan suka berinteraksi.',
+                S: 'Cenderung tenang, sabar, dan dapat diandalkan.',
+                C: 'Cenderung teliti, akurat, dan taat pada aturan.'
+            };
+            const interpretasiDisc = primaryProfiles.length > 0 ? primaryProfiles.map(p => interpretations[p]).join(' ') : 'Tidak ada profil yang menonjol.';
+
+            const rekomendasi = kriteria.lulus ? 'Lulus' : 'Tidak Lulus';
+            const catatanScreening = kriteria.catatan.join(' ');
+
+            switchView('thankyou-view');
+            
+            const timeTaken = TEST_DURATION_SECONDS - state.timeLeft;
+            const payload = {
+                tanggalTes: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
+                namaKandidat: state.biodata.nama,
+                rekomendasi,
+                catatanScreening,
+                profilDiscUtama,
+                interpretasiDisc,
+                aritmatikaBenar,
+                aritmatikaTotal,
+                klerikalBenar,
+                klerikalTotal,
+                klerikalAkurasi,
+                skorD: discScores.D,
+                skorI: discScores.I,
+                skorS: discScores.S,
+                skorC: discScores.C,
+            };
+            payload.dataLengkapJson = JSON.stringify({ ...payload, biodata: state.biodata });
+
+            sendingStatus.textContent = 'Mengirim hasil...';
+            try {
+                await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify(payload), mode: 'no-cors' });
+                sendingStatus.textContent = 'Data Anda telah berhasil direkam.';
+                sendingStatus.style.color = 'green';
+            } catch (error) {
+                console.error('Error sending data:', error);
+                sendingStatus.textContent = 'Gagal mengirim data. Mohon coba lagi nanti.';
+                sendingStatus.style.color = 'red';
+            }
+        }
+
+        // --- EVENT LISTENERS ---
+        biodataForm.addEventListener('submit', handleBiodataSubmit);
+        restartBtn.addEventListener('click', () => {
+            document.getElementById('biodata-form').reset();
+            switchView('biodata-view');
+        });
+        submitAnswerBtn.addEventListener('click', submitAnswer);
+        answerInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') submitAnswer(); });
+
+        // --- INITIALIZATION ---
+        function init() {
+            resetState();
+            switchView('biodata-view');
+        }
+        init();
+    </script>
+</body>
+</html>
