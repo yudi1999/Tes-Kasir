@@ -43,7 +43,7 @@
             <div id="test-view" class="view">
                 <div class="flex justify-between items-center mb-4 border-b pb-4">
                     <div><h2 id="section-title" class="text-xl font-bold text-blue-700"></h2><p id="question-counter" class="text-sm text-gray-500"></p></div>
-                    <div class="text-right"><p class="text-lg font-semibold text-red-600">Sisa Waktu</p><p id="timer" class="text-2xl font-bold text-red-600">05:00</p></div>
+                    <div class="text-right"><p class="text-lg font-semibold text-red-600">Sisa Waktu (Bagian Ini)</p><p id="timer" class="text-2xl font-bold text-red-600">00:00</p></div>
                 </div>
                 <div class="w-full bg-gray-200 rounded-full h-2.5 mb-6"><div id="progress-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div></div>
                 <div id="question-area" class="min-h-[250px]"></div>
@@ -67,13 +67,15 @@
 
     <script>
         // --- KONFIGURASI (UNTUK ADMIN) ---
-        // URL Web App dari Google Apps Script Anda sudah ditempel di sini.
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxrsAxmBKhNsYhiwcc_vY90L_m9YdbhJ_DK7THlOLyMkRfUMvBpokcv0rYQiNoTtr1a/exec";
 
         // --- KONFIGURASI TES ---
-        const TEST_DURATION_SECONDS = 300; // 5 menit
-        const QUESTIONS_PER_SECTION = { arithmetic: 15, clerical: 8, disc: 10 }; // Aritmatika ditingkatkan
-        const TOTAL_QUESTIONS = Object.values(QUESTIONS_PER_SECTION).reduce((a, b) => a + b, 0);
+        const SECTION_CONFIG = {
+            arithmetic: { duration: 300, count: 15 }, // 5 menit
+            clerical: { duration: 300, count: 8 },      // 5 menit
+            disc: { duration: 600, count: 10 }         // 10 menit
+        };
+        const TOTAL_QUESTIONS = Object.values(SECTION_CONFIG).reduce((sum, { count }) => sum + count, 0);
 
         // --- DOM ELEMENTS ---
         const allViews = document.querySelectorAll('.view');
@@ -91,6 +93,7 @@
 
         // --- STATE ---
         let state = {};
+        let sectionTimerInterval = null;
 
         function resetState() {
             state = {
@@ -99,20 +102,20 @@
                 questionIndex: 0,
                 scores: { arithmetic: 0, clerical: 0, disc: { D: 0, I: 0, S: 0, C: 0 } },
                 questions: [],
-                timerInterval: null,
-                timeLeft: TEST_DURATION_SECONDS,
+                timeTaken: { arithmetic: 0, clerical: 0, disc: 0, total: 0 }
             };
+            if(sectionTimerInterval) clearInterval(sectionTimerInterval);
         }
 
         // --- QUESTION GENERATION ---
         function getRandomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
         function generateQuestions() {
             const generated = { arithmetic: [], clerical: [], disc: [] };
-            for (let i = 0; i < QUESTIONS_PER_SECTION.arithmetic; i++) {
+            for (let i = 0; i < SECTION_CONFIG.arithmetic.count; i++) {
                 const num1 = getRandomInt(100, 9999); const num2 = getRandomInt(100, 9999);
                 generated.arithmetic.push({ type: 'arithmetic', problem: `${num1} + ${num2}`, answer: (num1 + num2).toString() });
             }
-            for (let i = 0; i < QUESTIONS_PER_SECTION.clerical; i++) {
+            for (let i = 0; i < SECTION_CONFIG.clerical.count; i++) {
                 let base = `K${getRandomInt(100, 999)}R${getRandomInt(10, 99)}`; let answer = base;
                 let variations = [ base.replace('K', 'H'), base.replace('R', 'P'), base.replace(base[2], base[3]), `K${getRandomInt(100, 999)}R${getRandomInt(10, 99)}`];
                 let options = [answer, ...variations].slice(0, 4).sort(() => Math.random() - 0.5);
@@ -148,13 +151,13 @@
             questionCounterEl.textContent = `Soal ${state.questionIndex + 1} dari ${TOTAL_QUESTIONS}`;
             
             if (q.type === 'arithmetic') {
-                state.currentSection = 'arithmetic'; sectionTitleEl.textContent = '1. Tes Aritmatika'; answerArea.style.display = 'flex';
+                sectionTitleEl.textContent = '1. Tes Aritmatika'; answerArea.style.display = 'flex';
                 html = `<div class="bg-blue-50 p-6 rounded-lg text-center"><p class="text-3xl sm:text-4xl font-mono">${q.problem}</p></div>`;
             } else if (q.type === 'clerical') {
-                state.currentSection = 'clerical'; sectionTitleEl.textContent = '2. Tes Ketelitian'; answerArea.style.display = 'flex';
+                sectionTitleEl.textContent = '2. Tes Ketelitian'; answerArea.style.display = 'flex';
                 html = `<div class="bg-purple-50 p-6 rounded-lg text-center"><p class="text-lg">Manakah kode yang SAMA PERSIS dengan kode target?</p><p class="text-2xl sm:text-3xl font-mono my-4 bg-yellow-200 py-2 rounded">${q.problem}</p><div class="grid grid-cols-2 gap-3 text-left max-w-md mx-auto">${q.options.map((opt, i) => `<div class="p-3 border rounded-md font-mono">${i+1}. ${opt}</div>`).join('')}</div><p class="text-sm text-purple-600 mt-4">Ketik nomor jawabannya (1-4).</p></div>`;
             } else if (q.type === 'disc') {
-                state.currentSection = 'disc'; sectionTitleEl.textContent = '3. Tes Kepribadian DISC'; answerArea.style.display = 'none';
+                sectionTitleEl.textContent = '3. Tes Kepribadian DISC'; answerArea.style.display = 'none';
                 html = `<div class="bg-indigo-50 p-6 rounded-lg"><p class="text-center text-lg mb-4">Pilih satu yang <strong>Paling Sesuai</strong> dan satu yang <strong>Paling Tidak Sesuai</strong>.</p><div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-x-4 gap-y-2 items-center"><div class="hidden sm:block font-bold text-center">Pernyataan</div><div class="font-bold text-center text-green-600">Paling Sesuai</div><div class="font-bold text-center text-red-600">Paling Tdk Sesuai</div>${q.statements.map((s, i) => `<div class="disc-option border p-3 rounded-lg text-center sm:text-left">${s.text}</div><div class="disc-option border p-3 rounded-lg flex justify-center"><input type="radio" name="most" value="${s.dim}" data-index="${i}"></div><div class="disc-option border p-3 rounded-lg flex justify-center"><input type="radio" name="least" value="${s.dim}" data-index="${i}"></div>`).join('')}</div><button id="submit-disc-btn" class="mt-6 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg">Lanjut</button></div>`;
             }
             questionArea.innerHTML = html;
@@ -184,12 +187,19 @@
             const secs = (seconds % 60).toString().padStart(2, '0');
             return `${mins}:${secs}`;
         }
-        function startTimer() {
-            timerEl.textContent = formatTime(state.timeLeft);
-            state.timerInterval = setInterval(() => {
-                state.timeLeft--;
-                timerEl.textContent = formatTime(state.timeLeft);
-                if (state.timeLeft <= 0) endTest('timeup');
+
+        function startSectionTimer(duration, onEnd) {
+            if (sectionTimerInterval) clearInterval(sectionTimerInterval);
+            let timeLeft = duration;
+            timerEl.textContent = formatTime(timeLeft);
+
+            sectionTimerInterval = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = formatTime(timeLeft);
+                if (timeLeft <= 0) {
+                    clearInterval(sectionTimerInterval);
+                    onEnd();
+                }
             }, 1000);
         }
 
@@ -211,9 +221,28 @@
             state.biodata = biodata;
             generateQuestions();
             switchView('test-view');
+            moveToSection('arithmetic');
+        }
+
+        function moveToSection(sectionName) {
+            const prevSection = state.currentSection;
+            const prevSectionDuration = SECTION_CONFIG[prevSection]?.duration || 0;
+            const prevTimeLeft = parseInt(timerEl.textContent.split(':')[0]) * 60 + parseInt(timerEl.textContent.split(':')[1]);
+            state.timeTaken[prevSection] = prevSectionDuration - prevTimeLeft;
+
+            if (sectionName === 'end') {
+                endTest('completed');
+                return;
+            }
+            
+            state.currentSection = sectionName;
+            state.questionIndex = Object.keys(SECTION_CONFIG).indexOf(sectionName) === 0 ? 0 : Object.values(SECTION_CONFIG).slice(0, Object.keys(SECTION_CONFIG).indexOf(sectionName)).reduce((sum, {count}) => sum + count, 0);
+
             renderQuestion();
             updateProgressBar();
-            startTimer();
+
+            const nextSection = Object.keys(SECTION_CONFIG)[Object.keys(SECTION_CONFIG).indexOf(sectionName) + 1] || 'end';
+            startSectionTimer(SECTION_CONFIG[sectionName].duration, () => moveToSection(nextSection));
         }
 
         function submitAnswer() {
@@ -228,16 +257,29 @@
             }
             state.questionIndex++;
             updateProgressBar();
-            if (state.questionIndex >= TOTAL_QUESTIONS) endTest('completed');
-            else renderQuestion();
+
+            const currentSectionIndex = Object.keys(SECTION_CONFIG).indexOf(state.currentSection);
+            const endOfSectionIndex = Object.values(SECTION_CONFIG).slice(0, currentSectionIndex + 1).reduce((sum, {count}) => sum + count, 0);
+
+            if (state.questionIndex >= endOfSectionIndex) {
+                 const nextSection = Object.keys(SECTION_CONFIG)[currentSectionIndex + 1] || 'end';
+                 moveToSection(nextSection);
+            } else {
+                renderQuestion();
+            }
         }
 
         async function endTest(reason) {
-            clearInterval(state.timerInterval);
+            if (sectionTimerInterval) clearInterval(sectionTimerInterval);
             
+            const prevSection = state.currentSection;
+            const prevSectionDuration = SECTION_CONFIG[prevSection]?.duration || 0;
+            const prevTimeLeft = parseInt(timerEl.textContent.split(':')[0]) * 60 + parseInt(timerEl.textContent.split(':')[1]);
+            state.timeTaken[prevSection] = prevSectionDuration - prevTimeLeft;
+
             const kriteria = { lulus: true, catatan: [] };
             const aritmatikaBenar = state.scores.arithmetic;
-            const aritmatikaTotal = QUESTIONS_PER_SECTION.arithmetic;
+            const aritmatikaTotal = SECTION_CONFIG.arithmetic.count;
             if ((aritmatikaBenar / aritmatikaTotal) < 0.6) {
                 kriteria.lulus = false;
                 kriteria.catatan.push('Aritmatika di bawah standar.');
@@ -246,7 +288,7 @@
             }
 
             const klerikalBenar = state.scores.clerical;
-            const klerikalTotal = QUESTIONS_PER_SECTION.clerical;
+            const klerikalTotal = SECTION_CONFIG.clerical.count;
             const klerikalAkurasiNumerik = klerikalTotal > 0 ? (klerikalBenar / klerikalTotal) : 0;
             if (klerikalAkurasiNumerik < 0.75) {
                 kriteria.lulus = false;
@@ -281,7 +323,6 @@
 
             switchView('thankyou-view');
             
-            const timeTaken = TEST_DURATION_SECONDS - state.timeLeft;
             const payload = {
                 tanggalTes: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
                 namaKandidat: state.biodata.nama,
@@ -299,7 +340,7 @@
                 skorS: discScores.S,
                 skorC: discScores.C,
             };
-            payload.dataLengkapJson = JSON.stringify({ ...payload, biodata: state.biodata });
+            payload.dataLengkapJson = JSON.stringify({ ...payload, biodata: state.biodata, timeTaken: state.timeTaken });
 
             sendingStatus.textContent = 'Mengirim hasil...';
             try {
